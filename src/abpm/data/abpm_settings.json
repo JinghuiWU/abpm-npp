@@ -1,0 +1,18 @@
+{
+  "PHI_DEPTH_B": 0.3949186649107813,
+  "KPHI_DEPTH_C": -0.7624457780168005,
+  "KPHI_BLEND": true,
+  "ZEU_METHOD": "lee2007",
+  "LIGHT_RESPONSE": "exponential",
+  "DIEL": true,
+  "PHI_SCALE": 1.0,
+  "N_MC": 30,
+  "REL_PAR": 0.1,
+  "REL_APH": 0.35,
+  "KPHI_CV": 0.3,
+  "NU_PHOTOINHIBITION": 0.01,
+  "T_AIR_WATER": 0.95,
+  "N_DEPTH": 100,
+  "PHI_MODEL": "m5n",
+  "MAIN": "m5n"
+}
