@@ -123,7 +123,8 @@ def estimate_npp(iop_file, par_file, sst_file, bbox=None, *, coarsen: int = 1, n
         k_phi_depth_c=info["c_kphi"], k_phi_depth_profile="K_phi(z) = K_phi0 * exp(c * min(z/Zeu, 1))",
         monte_carlo_members=n_mc, coarsen=coarsen,
         date_created=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        references="Wu et al., An absorption-based productivity model with dynamic O-BGC BIOMES for global ocean NPP (RSE, in revision)")
+        references="Wu et al., An absorption-based productivity model with dynamic BIOMES: scaling in-situ quantum yields "
+                   "to global satellite estimates of ocean net primary production (RSE, in revision)")
     return ds
 
 

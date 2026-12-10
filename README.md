@@ -7,10 +7,11 @@ by phytoplankton,
     NPP = ∫0^Zeu ∫400^700 φ(z) · aph(λ) · E(z,λ) dλ dz,   φ(z) = φm(z) · f(PAR(z)/Kφ) · exp(−ν PAR(z))
 
 with φm from a hierarchical model fitted to 8 393 in situ quantum-yield measurements (season × dynamic biogeochemical
-province "BIOME" × ocean basin, plus SST; m5n) and Kφ = Ek × day length per BIOME and season. Version 2.1 added the
-depth term φm(z) = φm0 · exp(b · min(z/Zeu, 1)), b = 0.395. Version **2.2.0** gives Kφ the matching depth term,
-Kφ(z) = Kφ0 · exp(c · min(z/Zeu, 1)), c = −0.762, rebuilds the surface Kφ0 table (cells need ≥ 5 Kφ samples of their own)
-and blends ln Kφ0 across BIOME boundaries like ln φm0.
+province "BIOME" × ocean basin, plus SST; m5n) and Kφ = Ek × day length per BIOME and season. Both change with depth:
+φm(z) = φm0 · exp(b · min(z/Zeu, 1)), b = 0.395, and Kφ(z) = Kφ0 · exp(c · min(z/Zeu, 1)), c = −0.762.
+
+This is version **2.2.1**. In the paper, the model gives a global ocean NPP of 44.2 Pg C yr⁻¹ (seasonal climatology), with a
+median model/observation ratio of 0.97 at 6 605 in situ ¹⁴C profiles.
 
 The package is laid out like the GPig and SDP packages of the NASA OB.DAAC Help Hub
 (https://nasa.github.io/oceandata-notebooks/): installable with pip, model files included, one tutorial notebook in the Help
@@ -20,10 +21,11 @@ Hub format (`notebooks/oci_abpm.ipynb`).
 
 ```bash
 pip install git+https://github.com/JinghuiWU/abpm-npp        # or, in a copy of this folder:  pip install .
-pip install "abpm[notebook]"                              # + earthaccess, matplotlib, cartopy, jupyterlab for the notebook
+# with earthaccess, matplotlib, cartopy and jupyterlab for the notebook:
+pip install "abpm[notebook] @ git+https://github.com/JinghuiWU/abpm-npp"
 ```
 
-Dependencies: numpy, scipy, pandas, xarray, h5netcdf, netCDF4 (Python ≥ 3.10).
+Dependencies: numpy, scipy, pandas, xarray, h5netcdf, h5py, netCDF4 (Python ≥ 3.10).
 
 ## Use
 
@@ -75,8 +77,10 @@ part of each file.
    value, its logarithm blended with the same kernel.
 4. **NPP.** φ(z) = φm(z) · f(PAR(z)/Kφ(z)) · exp(−0.01 · PAR(z)) with φm(z) = φm0 · exp(b · min(z/Zeu, 1)),
    Kφ(z) = Kφ0 · exp(c · min(z/Zeu, 1)) and f = (1 − e⁻ˣ)/x averaged over a half-sine day; NPP = ∫∫ φ · a_ph · E dλ dz.
+5. **Uncertainty (optional).** `n_mc` log-normal Monte-Carlo members of φm (its predictive CV), Kφ (30 %), PAR (10 %) and
+   a_ph (35 %) → `npp_unc`. Chunks of 20 000 pixels are seeded with their start index (results independent of `n_workers`).
 
-**Kφ (v2.2).** Kφ = Ek × day length, where Ek = P^B_m/α^B comes from in situ P–E experiments (MAPPS / BICEP; mostly fitted
+**Kφ.** Kφ = Ek × day length, where Ek = P^B_m/α^B comes from in situ P–E experiments (MAPPS / BICEP; mostly fitted
 with Platt et al. 1980, the form whose light response is (1 − e⁻ˣ)/x), and the day length is that of each sample. Within
 profiles, phytoplankton acclimate to the light at their depth: Ek falls (P^B_m down, α^B up) and φm rises. Fitted like b
 (class model + ζ, ζ = z/Zeu capped at 1, P–E samples with a valid Kφ), the Kφ slope is c = −0.762 (project-grouped CV
@@ -85,17 +89,9 @@ folds −0.80 to −0.73), so Kφ at Zeu is 0.47 × the surface value. The table
 weight n_years / (n_years + 2) (years of the Kφ samples), and cells with < 5 Kφ samples are filled from the BIOMES of the
 same season closest in (SST, PAR, Zno3) (inverse-distance weighting). In 10-fold project-grouped cross-validation of
 ln Kφ, the depth term raises R² from −0.10 to 0.17 (below 0.5 Zeu: from −0.60 to 0.04; bias +0.50 → 0.00).
-5. **Uncertainty (optional).** `n_mc` log-normal Monte-Carlo members of φm (its predictive CV), Kφ (30 %), PAR (10 %) and
-   a_ph (35 %) → `npp_unc`. Chunks of 20 000 pixels are seeded with their start index (results independent of `n_workers`).
 
 ## Verification
 
-* v2.1.0: at 0.25° (`coarsen=6`) on the July 2026 monthly granules, every NPP pixel was **bit-identical** to the production
-  code (`pacelib` of AbPM_PACE_monthly v2.1): 483 045 valid pixels, maximum relative difference 0; global 3.92 Pg C in the month.
-* v2.2.0: the blended Kφ0 maps equal those of the validation script (`AbPM_validation/kphi_v22.py`) to < 5 × 10⁻⁷, and
-  the NPP integral reproduces the script at the in situ match-ups to machine precision. At the 15 463 in situ IPP
-  match-ups (climatology), v2.1 → v2.2: median ratio 0.92 → 0.89, unbiased RMSD (log) 0.426 → 0.424, r (log) 0.372 → 0.378;
-  global climatological NPP 46.5 → 44.4 Pg C yr⁻¹ (−4.6 %). Pass `c_kphi=0` for Kφ uniform with depth.
 * A bounding-box run equals the same box of the global run exactly (0.25°); at 4 km φm differs from the global run by
   < 2 × 10⁻⁵ (blending at the window edge), Kφ, BIOME and basin are identical.
 * `tests/test_abpm.py` checks 32 synthetic ocean pixels against an independent path through the production library
@@ -126,8 +122,8 @@ about 5 GB of memory.
 
 ## References
 
-* Wu, J. et al. An absorption-based productivity model with dynamic O-BGC BIOMES for global ocean NPP. Remote Sensing of
-  Environment (in revision).
+* Wu, J. et al. An absorption-based productivity model with dynamic BIOMES: scaling in-situ quantum yields to global
+  satellite estimates of ocean net primary production. Remote Sensing of Environment (in revision).
 * Lee, Z. et al. (1999) HOPE a_ph shape; (2002, 2014) QAA; (2005) Kd(λ); (2007) Zeu.
 * Werdell, P. J. et al. (2013) Generalized ocean color inversion model (GIOP). Applied Optics 52.
 * Pope & Fry (1997) pure-water absorption; Zhang, Hu & He (2009) seawater backscattering.
