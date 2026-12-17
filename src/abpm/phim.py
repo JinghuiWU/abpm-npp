@@ -1,16 +1,17 @@
 """Maximum quantum yield φm and the light-saturation parameter Kφ on any regular lat/lon grid.
 
 φm comes from the fitted hierarchical model **m5n** (ln φm = season + BIOME×season + BIOME×basin×season + SST slopes; ridge
-fit to 8 393 in situ samples), re-predicted with the SST of the scene on the dynamic BIOMES and basins of the season.
-The values returned are the **surface** φm0; AbPM v2.1 lets φm increase with depth, φm(z) = φm0·exp(b·min(z/Zeu, 1)),
-b = ``b_zeta`` of the model file (applied in :func:`abpm.core.npp_from_profiles`).
+fit to 8 264 in situ samples), re-predicted with the SST of the scene on the dynamic BIOMES and basins of the season.
+Near a boundary between two basins, ln φm is the weighted mean of the predictions for the basins around it
+(``basin_weight``: membership diffused over the ocean, σ = 2°), so φm has no step along basin boundaries.
+The values returned are the **surface** φm0; φm increases with depth, φm(z) = φm0·exp(b·min(z/Zeu, 1)), b = ``b_zeta`` of the
+model file (applied in :func:`abpm.core.npp_from_profiles`).
 
 Kφ (mol photons m⁻² d⁻¹) is the BIOME × season table of the surface value Kφ0 = Ek × day length, from the P–E samples
-≤ 10 m normalised to ζ = 0 with the Kφ depth term c (v2.2); ln Kφ0 is blended across class boundaries like ln φm.
-AbPM v2.2 lets Kφ decrease with depth, Kφ(z) = Kφ0·exp(c·min(z/Zeu, 1)), c = KPHI_DEPTH_C of the settings.
+≤ 10 m normalised to ζ = 0 with the Kφ depth term c; ln Kφ0 is blended across class boundaries like ln φm.
+Kφ decreases with depth, Kφ(z) = Kφ0·exp(c·min(z/Zeu, 1)), c = KPHI_DEPTH_C of the settings.
 
-The m5n design and prediction are those of ``abpm_lib.phimodels`` / ``pacelib`` without change; on the 0.25° and the PACE
-4 km grids the class maps, the SST gap filling and the class-boundary blending reproduce the production product.
+On the 0.25° grid the results are those of the production code of the AbPM paper (``abpm_lib``, AbPM v2.3.1).
 """
 from __future__ import annotations
 
@@ -21,8 +22,6 @@ import numpy as np
 import pandas as pd
 
 from . import config as C
-
-LN_MIN, LN_MAX = np.log(C.PHI_M_MIN), np.log(C.PHI_M_MAX)
 
 
 # ----------------------------------------------------------------------------
@@ -47,27 +46,31 @@ def load_model() -> dict:
 
 
 def _nearest_fill(a, max_cells: float):
+    """Gaps of ``a`` filled with the nearest finite cell within ``max_cells`` cells; also returns the cell (iy, ix) used."""
     from scipy.ndimage import distance_transform_edt
-    bad = ~np.isfinite(a)
-    if not bad.any():
-        return a
-    d, (iy, ix) = distance_transform_edt(bad, return_indices=True)
+    d, (iy, ix) = distance_transform_edt(~np.isfinite(a), return_indices=True)
     out = a[iy, ix]
     out[d > max_cells] = np.nan
-    return out
+    return out, (iy, ix)
 
 
 @lru_cache(maxsize=4)
 def class_maps(season: str, fill_cells: float = 4.0) -> dict:
-    """BIOMES of the season, basins, ocean mask and the Kφ lookup on the global 0.25° grid. Cells without a BIOME in the
-    climatological map (ice edge, coast) take the nearest class within ``fill_cells`` cells (0.25° each)."""
+    """BIOMES of the season, basins, basin weights, ocean mask and the Kφ lookup on the global 0.25° grid. Cells without a
+    BIOME in the climatological map (ice edge, coast) take the nearest class within ``fill_cells`` cells (0.25° each);
+    inland waters get none. ``basin_weight`` has one row per cell (C order) and one column per basin."""
     import xarray as xr
     with xr.open_dataset(C.BIOMES_NC) as b:
         bio = b[f"biome_{season}"].values.astype(float)
         bas = b.basin.values.astype(float)
         bio[bio < 0], bas[bas < 0] = np.nan, np.nan
-        out = dict(biome=_nearest_fill(bio, fill_cells), basin=_nearest_fill(bas, fill_cells), ocean=b.ocean.values.astype(bool),
-                   lat=b.lat.values, lon=b.lon.values)
+        inland = b.inland.values.astype(bool)
+        bio[inland] = np.nan
+        bio, _ = _nearest_fill(bio, fill_cells)
+        bas, (iy, ix) = _nearest_fill(bas, fill_cells)
+        bio[inland], bas[inland] = np.nan, np.nan
+        out = dict(biome=bio, basin=bas, basin_weight=b.basin_weight.values[:, iy, ix].reshape(b.basin_weight.shape[0], -1).T,
+                   ocean=b.ocean.values.astype(bool) & ~inland, lat=b.lat.values, lon=b.lon.values)
     kt = pd.read_csv(C.KPHI_CSV)
     out["kphi_lut"] = kt[kt.season == C.SEASON_ID[season]].set_index("biome").k_phi_filled
     return out
@@ -99,27 +102,34 @@ def _design(df, spec, cols):
     return np.hstack(blocks)
 
 
-def m5_fast(model, season_id: int, biome, basin, sst):
-    """Exact m5n prediction (surface ln φm0 and its predictive SD) for many pixels.
+def m5_blended(model, season_id: int, biome, cell, basin_weight, sst, chunk: int = 200_000):
+    """m5n prediction (surface ln φm0 and its predictive SD) for many pixels, blended across basin boundaries.
 
-    The design row is linear in the standardised SST, x = x0 + T·x1, so ln φm = x0·β + T·x1·β and
-    x A⁻¹ xᵀ = q00 + 2T q01 + T² q11, where x0, x1 depend only on (season, BIOME, basin)."""
-    biome, basin, sst = (np.asarray(v) for v in (biome, basin, sst))
-    sp = model["spec"]
-    combos, inv = np.unique(np.column_stack([biome.astype(int), basin.astype(int)]), axis=0, return_inverse=True)
-    inv = inv.ravel()
-    mk = lambda s: pd.DataFrame(dict(season=season_id, biome=combos[:, 0], basin=combos[:, 1], sst_sat=s))
-    X0 = _design(mk(np.full(len(combos), sp["sst_mu"])), sp, model["cols"])
-    Xa = _design(mk(np.full(len(combos), sp["sst_mu"] + sp["sst_sd"])), sp, model["cols"])
-    X1 = Xa - X0
-    b0, b1 = X0 @ model["beta"], X1 @ model["beta"]
-    Ai = model["A_inv"]
-    q00 = np.einsum("ij,jk,ik->i", X0, Ai, X0)
-    q01 = np.einsum("ij,jk,ik->i", X0, Ai, X1)
-    q11 = np.einsum("ij,jk,ik->i", X1, Ai, X1)
-    T = (sst.astype(float) - sp["sst_mu"]) / sp["sst_sd"]
-    ln = np.clip(b0[inv] + T * b1[inv], LN_MIN, LN_MAX)
-    sd = np.sqrt(model["sigma2"] * (1.0 + q00[inv] + 2 * T * q01[inv] + T ** 2 * q11[inv]))
+    biome         BIOME of each pixel
+    cell          index of the 0.25° cell of each pixel, a row of ``basin_weight`` (cells × basins, rows sum to 1)
+    sst           SST of each pixel (°C)
+
+    The design row of a pixel is the weighted mean x = Σ_k w_k x_k of its rows for the basins k, so ln φm = x·β and the
+    variance is σ²(1 + x A⁻¹ xᵀ). x_k = x0 + T·x1 is linear in the standardised SST T, and x0, x1 depend only on
+    (season, BIOME, basin), so all matrix products are done once per BIOME."""
+    biome, cell, sst = np.asarray(biome).astype(int), np.asarray(cell), np.asarray(sst, float)
+    sp, Ai, nb = model["spec"], model["A_inv"], basin_weight.shape[1]
+    ln, sd = np.empty(biome.size), np.empty(biome.size)
+    for b in np.unique(biome):
+        mk = lambda t: pd.DataFrame(dict(season=season_id, biome=b, basin=np.arange(1, nb + 1), sst_sat=np.full(nb, t)))
+        X0 = _design(mk(sp["sst_mu"]), sp, model["cols"])
+        X1 = _design(mk(sp["sst_mu"] + sp["sst_sd"]), sp, model["cols"]) - X0
+        b0, b1 = X0 @ model["beta"], X1 @ model["beta"]
+        Q00, Q01, Q11 = X0 @ Ai @ X0.T, X0 @ Ai @ X1.T, X1 @ Ai @ X1.T
+        p_all = np.flatnonzero(biome == b)
+        for c0 in range(0, p_all.size, chunk):
+            p = p_all[c0:c0 + chunk]
+            W = basin_weight[cell[p]].astype(float)
+            W /= W.sum(1, keepdims=True)
+            T = (sst[p] - sp["sst_mu"]) / sp["sst_sd"]
+            quad = lambda Q: ((W @ Q) * W).sum(1)
+            ln[p] = W @ b0 + T * (W @ b1)
+            sd[p] = np.sqrt(model["sigma2"] * (1.0 + quad(Q00) + 2 * T * quad(Q01) + T ** 2 * quad(Q11)))
     return ln, sd
 
 
@@ -137,7 +147,7 @@ def phi_on_grid(lat, lon, season: str, sst, *, blend_deg: float = C.GRID_025, wr
     sst        SST (°C) on the same grid; missing SST → class-mean SST (``phi_m_source`` = 2)
     blend_deg  Gaussian blending of ln φm across class boundaries, σ in degrees (production: one 0.25° cell)
     wrap       periodic boundaries for the blending (True only for a complete global grid, as in production)
-    blend_kphi blend ln Kφ0 with the same kernel as ln φm (None = settings KPHI_BLEND; production v2.2: True)
+    blend_kphi blend ln Kφ0 with the same kernel as ln φm (None = settings KPHI_BLEND; production: True)
     """
     from scipy.ndimage import gaussian_filter
     lat, lon = np.asarray(lat, float), np.asarray(lon, float)
@@ -150,7 +160,9 @@ def phi_on_grid(lat, lon, season: str, sst, *, blend_deg: float = C.GRID_025, wr
     ln_phi = np.full(bio.shape, np.nan)
     ln_sd = np.full(bio.shape, np.nan, np.float32)
     if cell.any():
-        ln_phi[cell], ln_sd[cell] = m5_fast(model, C.SEASON_ID[season], bio[cell], bas[cell], np.where(no_sst, model["spec"]["sst_mu"], s))
+        flat = (i[:, None] * cls["biome"].shape[1] + j[None, :])[cell]
+        ln_phi[cell], ln_sd[cell] = m5_blended(model, C.SEASON_ID[season], bio[cell], flat, cls["basin_weight"],
+                                               np.where(no_sst, model["spec"]["sst_mu"], s))
     step = abs(float(lat[1] - lat[0])) if lat.size > 1 else C.GRID_025
     sig = blend_deg / step if blend_deg else 0.0
     mode = "wrap" if wrap else "nearest"

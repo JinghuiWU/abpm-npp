@@ -1,7 +1,7 @@
 """AbPM for many pixels: GIOP optics → Kd(λ) (Lee 2005), Zeu (Lee 2007) → light field → depth- and wavelength-resolved NPP.
 
 The pixel functions are those of ``pacelib`` / ``abpm_pace`` (``iops_giop``, ``valid_mask``, ``_optics_chunk``,
-``_abpm_worker``, ``run_abpm``) with the depth terms of φm (v2.1) and Kφ (v2.2). The Monte-Carlo seed of every chunk is its start index, so the
+``_abpm_worker``, ``run_abpm``) with the depth terms of φm and Kφ. The Monte-Carlo seed of every chunk is its start index, so the
 uncertainty does not depend on the number of processes.
 """
 from __future__ import annotations
@@ -75,8 +75,8 @@ def run_abpm(inp: dict, phi: dict, doy, *, n_mc: int = 0, chunk: int = 20000, n_
     inp  dict with ``lat`` (1-D) and 2-D ``par`` (mol photons m⁻² d⁻¹), ``aph_442``, ``adg_442``, ``adg_s``, ``bbp_442``, ``bbp_s``
     phi  dict with 2-D ``phi_m`` (surface φm0), ``phi_m_unc`` (SD of ln φm) and ``k_phi`` (surface Kφ0) (:func:`abpm.phim.phi_on_grid`)
     doy  day of year for the noon solar zenith angle (scalar, or 1-D per latitude row)
-    Settings left as None take the production values (exponential light response, diel integration, b_zeta = 0.395,
-    c_kphi = −0.762).
+    Settings left as None take the production values (exponential light response, diel integration, b_zeta = 0.398,
+    c_kphi = −0.826).
     Returns (fields, info): 2-D ``npp``, ``npp_unc`` (if n_mc), ``zeu``, ``eabs``, ``aph443``.
 
     Keep ``chunk`` = 20000 to reproduce the production Monte-Carlo layer exactly (seeds are the chunk start indices)."""

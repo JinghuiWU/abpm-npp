@@ -6,7 +6,7 @@
 
 works for daily (DAY), 8-day (8D) and monthly (MO) PACE OCI L3m granules at 4 km or 0.1°, and for any regular grid of the
 same IOP variables. The production product of the AbPM paper is the monthly one; ``coarsen=6`` on the 4 km grid gives the
-0.25° product (with the Monte-Carlo uncertainty when ``n_mc=30``).
+0.25° product (add ``n_mc`` for the Monte-Carlo uncertainty; the paper uses 500 members).
 """
 from __future__ import annotations
 
@@ -22,10 +22,10 @@ from . import model as M
 from . import phim as PH
 
 VAR_META = {
-    "npp": dict(long_name="Net primary production, absorption-based productivity model (AbPM v2.2)", units="mg C m-2 day-1",
+    "npp": dict(long_name="Net primary production, absorption-based productivity model (AbPM v2.3.1)", units="mg C m-2 day-1",
                 standard_name="net_primary_productivity_of_biomass_expressed_as_carbon_per_unit_area_in_sea_water"),
     "npp_unc": dict(long_name="1-sigma uncertainty of NPP (Monte-Carlo of phi_m, K_phi, PAR and aph)", units="mg C m-2 day-1"),
-    "phi_m": dict(long_name="Surface maximum quantum yield phi_m0 (m5n: season x BIOME x basin + SST); "
+    "phi_m": dict(long_name="Surface maximum quantum yield phi_m0 (m5n: season x BIOME x basin + SST, blended across basins); "
                             "phi_m(z) = phi_m0 * exp(b * min(z/Zeu, 1))", units="mol C (mol photons)-1"),
     "phi_m_unc": dict(long_name="Predictive 1-sigma of ln(phi_m)", units="1"),
     "phi_m_source": dict(long_name="phi_m source: 0 none, 1 m5n with the scene SST, 2 m5n with the class-mean SST (SST missing)", units="1"),
@@ -55,15 +55,15 @@ def estimate_npp(iop_file, par_file, sst_file, bbox=None, *, coarsen: int = 1, n
     coarsen : int
         Block-average the inputs by ``coarsen`` × ``coarsen`` before AbPM (6 on the PACE 4 km grid = the 0.25° product).
     n_mc : int
-        Monte-Carlo members for the uncertainty layer ``npp_unc`` (production 0.25° product: 30; 0 = off).
+        Monte-Carlo members for the uncertainty layer ``npp_unc`` (the paper uses 500; 0 = off).
     n_workers : int
         Processes for the AbPM integral (fork start method on Linux/macOS).
     doy : int, optional
         Day of year for the season and the noon solar zenith angle; default = middle of the granule's time coverage.
     b_zeta : float, optional
-        Depth term of φm, φm(z) = φm0·exp(b·min(z/Zeu, 1)); default = production value 0.3949 (0 = AbPM v2.0, uniform φm).
+        Depth term of φm, φm(z) = φm0·exp(b·min(z/Zeu, 1)); default = production value 0.398 (0 = uniform φm).
     c_kphi : float, optional
-        Depth term of Kφ, Kφ(z) = Kφ0·exp(c·min(z/Zeu, 1)); default = production value −0.762 (0 = AbPM v2.1, uniform Kφ).
+        Depth term of Kφ, Kφ(z) = Kφ0·exp(c·min(z/Zeu, 1)); default = production value −0.826 (0 = uniform Kφ).
 
     Returns
     -------

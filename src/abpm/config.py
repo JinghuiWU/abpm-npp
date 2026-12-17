@@ -1,7 +1,7 @@
 """Constants, seasons and model-file locations of the AbPM package.
 
 Every value is identical to the production package ``abpm_lib`` (AbPM_DynamicBIOMES, Wu et al.) from which this package
-was extracted. The model files in ``data/`` are those of AbPM v2.2 (m5n φm of v2.1; Kφ0 table and Kφ depth term of v2.2).
+was extracted. The model files in ``data/`` are those of AbPM v2.3.1.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import numpy as np
 
 DATA_DIR = Path(os.environ.get("ABPM_DATA_DIR", Path(__file__).resolve().parent / "data"))
 LIB_DATA_DIR = DATA_DIR                                              # Es(λ), HOPE aph shape, water IOPs
-BIOMES_NC = DATA_DIR / "biomes_0p25deg.nc"                          # seasonal BIOMES, basins, ocean mask (0.25°)
+BIOMES_NC = DATA_DIR / "biomes_0p25deg.nc"                          # seasonal BIOMES, basins and their blending weights, ocean mask (0.25°)
 KPHI_CSV = DATA_DIR / "phi_kphi_table_BIOMES.csv"                    # Kφ per BIOME × season
 PHI_MODEL_JSON = DATA_DIR / "phi_model_m5n.json"                     # fitted m5n φm model (with the depth term b_zeta)
 SETTINGS_JSON = DATA_DIR / "abpm_settings.json"                      # production light response and Monte-Carlo settings

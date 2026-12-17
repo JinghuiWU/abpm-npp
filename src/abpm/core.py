@@ -1,14 +1,14 @@
-"""Absorption-based Productivity Model (AbPM), paper Eqs. 1–7 — the numerical code of ``abpm_lib.abpm`` (v2.1).
+"""Absorption-based Productivity Model (AbPM), paper Eqs. 1–7 — the numerical code of ``abpm_lib.abpm`` (v2.3.1).
 
     NPP = ∫0^Zeu ∫400^700 φ(z) · aph(λ) · E(z,λ) dλ dz                    (Eq. 2)
     E(z,λ) = T · PAR · Es(λ) · exp(-Kd(λ) z)                             (Eq. 3)
     φ(z)  = φm(z) · f(PAR(z)/Kφ) · exp(-ν PAR(z)),  PAR(z) = ∫E(z,λ)dλ   (Eq. 7)
-    φm(z) = φm0 · exp(b · min(z/Zeu, 1))                                 (v2.1 depth term, b = PHI_DEPTH_B ≈ 0.395)
-    Kφ(z) = Kφ0 · exp(c · min(z/Zeu, 1))                                 (v2.2 depth term, c = KPHI_DEPTH_C ≈ −0.76)
+    φm(z) = φm0 · exp(b · min(z/Zeu, 1))                                 (depth term, b = PHI_DEPTH_B ≈ 0.398)
+    Kφ(z) = Kφ0 · exp(c · min(z/Zeu, 1))                                 (depth term, c = KPHI_DEPTH_C ≈ −0.826)
 
 f is the relative quantum yield: 1/(1+x) (rectangular hyperbola) or (1 − e^{−x})/x (exponential form, consistent with the
 Platt-type P–E fits from which Kφ = Ek·DL is derived); with ``diel=True`` light saturation is integrated over a half-sine day.
-The production configuration is ``form="exponential", diel=True, b_zeta=0.3949, c_kphi=−0.762`` (data/abpm_settings.json).
+The production configuration is ``form="exponential", diel=True, b_zeta=0.3983, c_kphi=−0.8256`` (data/abpm_settings.json).
 """
 from __future__ import annotations
 
@@ -90,15 +90,27 @@ def phi_depth_factor(z, b_zeta: float = 0.0, zeta_cap: float = C.PHI_ZETA_CAP):
 def npp_from_profiles(z, PARz, Eabs, phi_m, k_phi, nu: float = C.NU_PHOTOINHIBITION, *, form: str = "hyperbolic", diel: bool = False,
                       b_zeta: float = 0.0, c_kphi: float = 0.0):
     """Eq. 2 + Eq. 7 → NPP in mg C m-2 d-1. ``phi_m`` is the surface value φm0 (broadcast against N pixels); with
-    ``b_zeta`` > 0 it increases with depth as φm0 · exp(b · min(z/Zeu, 1)) (v2.1 production: b = settings PHI_DEPTH_B).
+    ``b_zeta`` > 0 it increases with depth as φm0 · exp(b · min(z/Zeu, 1)) (production: b = settings PHI_DEPTH_B).
     ``k_phi`` is likewise the surface value Kφ0; with ``c_kphi`` < 0 it decreases with depth as Kφ0 · exp(c · min(z/Zeu, 1))
-    (v2.2 production: c = settings KPHI_DEPTH_C; 0 = Kφ uniform with depth, versions ≤ 2.1)."""
+    (production: c = settings KPHI_DEPTH_C; 0 = Kφ uniform with depth)."""
     phi_m = np.asarray(phi_m, float)[..., None] * phi_depth_factor(z, b_zeta)
     k_phi = np.asarray(k_phi, float)[..., None] * phi_depth_factor(z, c_kphi)
     phi = phi_m * relative_yield(PARz, k_phi, form, diel) * np.exp(-nu * PARz)
     integrand = phi * Eabs                                    # mol C m-3 d-1
     npp = _TRAPZ(integrand, z, axis=-1)                       # mol C m-2 d-1
     return npp * 1000.0 * C.MOLAR_MASS_C
+
+
+_YIELD_TABLE = None
+
+
+def _yield_table():
+    """Diel-averaged exponential light response tabulated in ln(PAR / Kφ) (built once)."""
+    global _YIELD_TABLE
+    if _YIELD_TABLE is None:
+        lx = np.linspace(np.log(1e-9), np.log(1e5), 60000)
+        _YIELD_TABLE = lx, relative_yield(np.exp(lx)[:, None], 1.0, "exponential", True)[:, 0]
+    return _YIELD_TABLE
 
 
 def npp_monte_carlo(z, PARz, Eabs, phi_m, k_phi, *, phi_m_cv=0.5, k_phi_cv=0.3, rel_par=0.10, rel_aph=0.35,
@@ -115,6 +127,29 @@ def npp_monte_carlo(z, PARz, Eabs, phi_m, k_phi, *, phi_m_cv=0.5, k_phi_cv=0.3, 
 
     acc = np.zeros(n)
     acc2 = np.zeros(n)
+    if form == "exponential" and diel and n_member > 30:
+        # many members: same random numbers, but the light response is read from a table instead of integrated over the day per member
+        LX, YT = _yield_table()
+        dx = LX[1] - LX[0]
+        z_, P, E = (np.asarray(x, float) for x in (z, PARz, Eabs))
+        zr = np.minimum(z_ / z_[:, -1:], C.PHI_ZETA_CAP)
+        dz = np.diff(z_, axis=1)
+        tw = np.zeros_like(z_)
+        tw[:, :-1] += dz / 2
+        tw[:, 1:] += dz / 2
+        lp = np.log(np.maximum(P, 1e-30)) - np.log(np.asarray(k_phi, float))[:, None] - c_kphi * zr
+        base = tw * E * np.exp(b_zeta * zr) * 1000 * C.MOLAR_MASS_C
+        for _ in range(n_member):
+            fp = ln(rel_par, n)
+            fa = ln(rel_aph, n)
+            pm = np.clip(phi_m * ln(phi_m_cv, n), 0, C.PHI_M_MAX)
+            j = np.clip((lp + np.log(fp / ln(k_phi_cv, n))[:, None] - LX[0]) / dx, 0, len(LX) - 1.001)
+            i = j.astype(np.int32)
+            v = pm * fp * fa * ((YT[i] + (j - i) * (YT[i + 1] - YT[i])) * np.exp(-nu * P * fp[:, None]) * base).sum(1)
+            acc += v
+            acc2 += v * v
+        mean = acc / n_member
+        return mean, np.sqrt(np.maximum(acc2 / n_member - mean ** 2, 0))
     for _ in range(n_member):
         fp = ln(rel_par, n)
         fa = ln(rel_aph, n)

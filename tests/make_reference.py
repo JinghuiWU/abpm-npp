@@ -1,7 +1,7 @@
 """Builds tests/reference_points.csv: AbPM NPP at synthetic pixels, checked against an independent path through the production
-library abpm_lib (AbPM_DynamicBIOMES): its optics, light field and light response, with the v2.1 φm depth term and the
-v2.2 Kφ depth term written out here (abpm_lib itself has Kφ uniform with depth). Run once by the maintainer:
-    ABPM_LIB=<path to AbPM_DynamicBIOMES> python tests/make_reference.py
+library abpm_lib (AbPM_DynamicBIOMES_v2.3.1): its optics, light field and light response, with the depth terms of φm and Kφ
+written out here. Run once by the maintainer:
+    ABPM_LIB=<path to AbPM_DynamicBIOMES_v2.3.1> python tests/make_reference.py
 """
 import os, sys
 from pathlib import Path

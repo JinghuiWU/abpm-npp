@@ -6,12 +6,13 @@ by phytoplankton,
 
     NPP = ∫0^Zeu ∫400^700 φ(z) · aph(λ) · E(z,λ) dλ dz,   φ(z) = φm(z) · f(PAR(z)/Kφ) · exp(−ν PAR(z))
 
-with φm from a hierarchical model fitted to 8 393 in situ quantum-yield measurements (season × dynamic biogeochemical
+with φm from a hierarchical model fitted to 8 264 in situ quantum-yield measurements (season × dynamic biogeochemical
 province "BIOME" × ocean basin, plus SST; m5n) and Kφ = Ek × day length per BIOME and season. Both change with depth:
-φm(z) = φm0 · exp(b · min(z/Zeu, 1)), b = 0.395, and Kφ(z) = Kφ0 · exp(c · min(z/Zeu, 1)), c = −0.762.
+φm(z) = φm0 · exp(b · min(z/Zeu, 1)), b = 0.398, and Kφ(z) = Kφ0 · exp(c · min(z/Zeu, 1)), c = −0.826.
 
-This is version **2.2.1**. In the paper, the model gives a global ocean NPP of 44.2 Pg C yr⁻¹ (seasonal climatology), with a
-median model/observation ratio of 0.97 at 6 605 in situ ¹⁴C profiles.
+This is version **2.3.1**, the version of the paper. There, the model driven by the MODIS-Aqua seasonal climatology gives a global
+ocean NPP of 44.8 Pg C yr⁻¹ (42.5–48.4). Against 13 408 in situ ¹⁴C profiles, the median model/observation ratio is 0.86 per
+profile, 1.00 per 0.25° cell and period, and 0.98 per data set.
 
 The package is laid out like the GPig and SDP packages of the NASA OB.DAAC Help Hub
 (https://nasa.github.io/oceandata-notebooks/): installable with pip, model files included, one tutorial notebook in the Help
@@ -40,7 +41,7 @@ par = earthaccess.open(earthaccess.search_data(short_name="PACE_OCI_L3M_PAR", te
 sst = earthaccess.open(earthaccess.search_data(short_name="MODISA_L3m_SST", temporal=tspan, granule_name="*.MO.SST.sst.4km.nc"))
 
 npp = L3_utils.estimate_npp(iop, par, sst, bbox=(-76, 32, -62, 44))          # 4 km, one region
-npp025 = L3_utils.estimate_npp(iop, par, sst, coarsen=6, n_mc=30, n_workers=8)  # global 0.25° product with uncertainty
+npp025 = L3_utils.estimate_npp(iop, par, sst, coarsen=6, n_mc=30, n_workers=8)  # global 0.25° with uncertainty
 L3_utils.integrate(npp025, days=31)                                             # Pg C in the month
 ```
 
@@ -54,7 +55,7 @@ Command line, local files: `abpm-l3m IOP.nc PAR.nc SST.nc -o out.nc --coarsen 6 
 | PAR | `PACE_OCI_L3M_PAR` | `par_day_planar_above` |
 | SST | `MODISA_L3m_SST` (as in the AbPM product) or any regular lat/lon SST, e.g. `MUR-JPL-L4-GLOB-v4.1` | `sst` (°C) or `analysed_sst` (K) |
 
-All three from the same period: monthly (`MO`, the AbPM product), 8-day (`8D`) or daily (`DAY`); 4 km or 0.1° grids. The
+All three from the same period: monthly (`MO`), 8-day (`8D`) or daily (`DAY`); 4 km or 0.1° grids. The
 middle of the IOP granule's time coverage sets the season (which BIOMES map and Kφ table are used) and the noon solar zenith
 angle. Only the window around `bbox` (plus 1° for the φm blending) is read, so regional runs from Earthdata stream a small
 part of each file.
@@ -73,7 +74,8 @@ part of each file.
 2. **Light.** E(z,λ) = 0.95 · PAR · Es(λ) · exp(−Kd(λ) z) on 100 depth nodes from 0 to Zeu.
 3. **φm and Kφ.** The pixel's 0.25° cell gives its BIOME (dynamic O-BGC BIOMES of the season) and basin; m5n predicts ln φm0
    and its predictive SD with the scene SST (SST gaps at 4 km: the 0.25° block-mean SST; no SST: the class mean SST); ln φm0
-   is blended across class boundaries (Gaussian, σ = 0.25°) and clipped to 0.001–0.125. Kφ0 is the BIOME × season table
+   is the weighted mean of the basins around the cell (weights: basin membership diffused over the ocean, σ = 2°), is
+   blended across class boundaries (Gaussian, σ = 0.25°) and clipped to 0.001–0.125. Kφ0 is the BIOME × season table
    value, its logarithm blended with the same kernel.
 4. **NPP.** φ(z) = φm(z) · f(PAR(z)/Kφ(z)) · exp(−0.01 · PAR(z)) with φm(z) = φm0 · exp(b · min(z/Zeu, 1)),
    Kφ(z) = Kφ0 · exp(c · min(z/Zeu, 1)) and f = (1 − e⁻ˣ)/x averaged over a half-sine day; NPP = ∫∫ φ · a_ph · E dλ dz.
@@ -83,20 +85,22 @@ part of each file.
 **Kφ.** Kφ = Ek × day length, where Ek = P^B_m/α^B comes from in situ P–E experiments (MAPPS / BICEP; mostly fitted
 with Platt et al. 1980, the form whose light response is (1 − e⁻ˣ)/x), and the day length is that of each sample. Within
 profiles, phytoplankton acclimate to the light at their depth: Ek falls (P^B_m down, α^B up) and φm rises. Fitted like b
-(class model + ζ, ζ = z/Zeu capped at 1, P–E samples with a valid Kφ), the Kφ slope is c = −0.762 (project-grouped CV
-folds −0.80 to −0.73), so Kφ at Zeu is 0.47 × the surface value. The table holds the surface value Kφ0: every P–E sample
+(class model + ζ, ζ = z/Zeu capped at 1, P–E samples with a valid Kφ), the Kφ slope is c = −0.826 (project-grouped CV
+folds −0.89 to −0.78), so Kφ at Zeu is 0.44 × the surface value. The table holds the surface value Kφ0: every P–E sample
 ≤ 10 m is normalised to ζ = 0 (ln Kφ0 = ln Kφ − c·ζ), BIOME × season medians are shrunk toward the global median with
 weight n_years / (n_years + 2) (years of the Kφ samples), and cells with < 5 Kφ samples are filled from the BIOMES of the
-same season closest in (SST, PAR, Zno3) (inverse-distance weighting). In 10-fold project-grouped cross-validation of
-ln Kφ, the depth term raises R² from −0.10 to 0.17 (below 0.5 Zeu: from −0.60 to 0.04; bias +0.50 → 0.00).
+same season closest in (SST, PAR, Zno3) (inverse-distance weighting).
 
 ## Verification
 
+* With the MODIS-Aqua seasonal inputs of the paper, φm0 and its SD equal the production grids of AbPM v2.3.1 to < 10⁻⁶ and Kφ0 to
+  < 0.3 % in all four seasons. With the gap filling of the class maps at coasts and ice edges, which this package adds, NPP still agrees
+  to 10⁻⁷ (median); about 1 % of the pixels, next to such gaps, differ by more than 2–4 %. Global NPP is 44.82 instead of 44.80 Pg C yr⁻¹.
 * A bounding-box run equals the same box of the global run exactly (0.25°); at 4 km φm differs from the global run by
   < 2 × 10⁻⁵ (blending at the window edge), Kφ, BIOME and basin are identical.
 * `tests/test_abpm.py` checks 32 synthetic ocean pixels against an independent path through the production library
-  `abpm_lib` with both depth terms written out (relative difference < 10⁻⁷), and the direction of both depth terms and of
-  the Kφ blending; run `pytest tests`.
+  `abpm_lib` (relative difference < 10⁻⁷), the direction of both depth terms, the blending of Kφ and of φm across class and
+  basin boundaries, the basin labels, and the Monte-Carlo; run `pytest tests`.
 
 Run time on an Apple M1 Pro: a 14° × 12° box at 4 km (≈ 110 000 pixels) about 10 s on one core; the global 0.25° month
 about 25 s on 4 processes (+ about 2 min for a 30-member Monte-Carlo); the global 4 km month about 8 min on 8 processes,
@@ -112,9 +116,9 @@ about 5 GB of memory.
 | `src/abpm/core.py` | light field, NPP integral with the φm depth term, light response, Monte-Carlo |
 | `src/abpm/optics.py` | Es(λ), HOPE aph(λ), water IOPs, QAA v6, Kd(λ), Zeu, sun geometry |
 | `src/abpm/io.py` | L3m readers with bounding-box windows, block means, cell areas |
-| `src/abpm/data/phi_model_m5n.json` | fitted m5n (coefficients, design columns, posterior covariance, σ², b_zeta = 0.3949) |
+| `src/abpm/data/phi_model_m5n.json` | fitted m5n (coefficients, design columns, posterior covariance, σ², b_zeta = 0.3983) |
 | `src/abpm/data/phi_kphi_table_BIOMES.csv` | surface Kφ0 per BIOME × season (`k_phi_filled`; `k_phi_n` Kφ samples, `k_phi_source`) |
-| `src/abpm/data/biomes_0p25deg.nc` | seasonal BIOMES, basins and ocean mask (0.25°) |
+| `src/abpm/data/biomes_0p25deg.nc` | seasonal BIOMES, basins with their blending weights, ocean and inland masks (0.25°) |
 | `src/abpm/data/abpm_settings.json` | production settings (light response, diel, Monte-Carlo CVs, depth terms `PHI_DEPTH_B` and `KPHI_DEPTH_C`, `KPHI_BLEND`) |
 | `src/abpm/data/Es.mat`, `aph_para.mat`, `water_iops_PopeFry_ZHH2009.csv` | Es(λ), HOPE coefficients, pure-water IOPs |
 | `notebooks/oci_abpm.ipynb` | tutorial in the OB.DAAC Help Hub format |

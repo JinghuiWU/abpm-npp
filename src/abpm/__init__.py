@@ -15,7 +15,7 @@ optics    Es(λ), HOPE aph(λ), water IOPs, QAA v6, Kd(λ) (Lee 2005), Zeu (Lee 
 io        L3m readers (bounding-box windows), block means, cell areas
 config    constants, seasons, model files
 """
-__version__ = "2.2.1"
+__version__ = "2.3.1"
 
 from . import config, core, io, model, optics, phim  # noqa: E402,F401
 from . import L3_utils  # noqa: E402,F401
